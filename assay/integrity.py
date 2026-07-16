@@ -18,6 +18,18 @@ shipping. This module fixes that with types, not discipline:
     the ergonomic, documented entry point; it is additionally gated by a private module-level
     token so casual direct construction is rejected before verification even runs. Tamper,
     forge, or omit the cert -> `IntegrityError`, always a hard exception, never a silent no-op.
+  * The construction path is not the only path in. `pickle`, `copy.copy`, and
+    `copy.deepcopy` all rebuild an object via `cls.__new__(cls)` + `__setstate__(state)` and
+    NEVER call `__init__`/`__post_init__` — a `__post_init__`-only gate is invisible to them.
+    `Claim.__getstate__`/`__setstate__` route deserialization through the SAME `_verify_cert`
+    gate, so a hand-built certless/forged Claim (`Claim.__new__(Claim)` + `object.__setattr__`)
+    raises `IntegrityError` the moment it comes back through `pickle.loads`/`copy.copy`/
+    `copy.deepcopy`, instead of round-tripping intact. `Claim.load(dict)` / `Claim.from_json`
+    are the equivalent verifying path for plain-dict/JSON storage (e.g. a ledger payload).
+    `dataclasses.replace()` was checked separately and needs no fix: it always calls the class
+    constructor, so it already runs `__post_init__` (a replace that drops or invalidates the
+    cert, or edits a cert-covered field without a fresh cert, hits the same digest-mismatch
+    check and raises).
 
 Reuse vs. keel: this lifts keel's exact integrity pattern from ~/keel/keel/integrity.py —
 `home()` honoring an env var, `keygen()`/`_priv()`/`_trusted_pub_hex()`, Ed25519 sign/verify,
@@ -346,6 +358,99 @@ class Claim:
             f"as of {self.date}, under elicitation budget {self.elicitation} "
             f"[genre={self.genre_id}]. Standing offer."
         )
+
+    # ------------------------------------------------------------------------------
+    # Deserialization surface. __post_init__ only runs on the __init__ path — pickle,
+    # copy.copy, and copy.deepcopy all reconstruct an object via cls.__new__(cls) followed
+    # by __setstate__(state), which NEVER calls __init__/__post_init__. Left undefined, that
+    # is a live bypass of the entire cook-certificate gate: an attacker (or a bug) could hand
+    # construct a certless Claim via __new__ + object.__setattr__, pickle it, and unpickle it
+    # back into something that answers isinstance(x, Claim) True with cook_cert=None. Defining
+    # __getstate__/__setstate__ routes ALL of pickle/copy/deepcopy through the same
+    # _verify_cert() gate __post_init__ uses — deserialization goes THROUGH the gate, not
+    # around it. dataclasses.replace() is unaffected by this and already safe: it calls the
+    # class constructor (Claim(**fields)), which runs __post_init__ normally.
+    # ------------------------------------------------------------------------------
+
+    _STATE_FIELDS = ("genre_id", "verifier_digest", "bound", "price_curve", "date", "elicitation", "cook_cert")
+
+    def __getstate__(self) -> dict:
+        state = {}
+        for name in self._STATE_FIELDS:
+            if name not in self.__dict__:
+                raise IntegrityError(
+                    f"cannot serialize an incompletely-constructed Claim (missing {name!r}) — "
+                    "this itself is evidence of a Claim built without going through Claim.publish()"
+                )
+            state[name] = self.__dict__[name]
+        return state
+
+    def __setstate__(self, state: dict) -> None:
+        """THE deserialization gate. Runs on every pickle.loads / copy.copy / copy.deepcopy of
+        a Claim. Re-derives the draft from the incoming state and re-verifies the cook
+        certificate cryptographically before installing ANY attribute — raises IntegrityError
+        on a missing, forged, mismatched, or unsigned cert. Never a silent no-op."""
+        if not isinstance(state, dict):
+            raise IntegrityError("Claim.__setstate__ requires a dict")
+        missing = set(self._STATE_FIELDS) - set(state.keys())
+        if missing:
+            raise IntegrityError(f"Claim.__setstate__: missing field(s): {sorted(missing)}")
+        draft = DraftClaim(
+            genre_id=state["genre_id"], verifier_digest=state["verifier_digest"], bound=state["bound"],
+            price_curve=state["price_curve"], date=state["date"], elicitation=state["elicitation"],
+        )
+        _verify_cert(draft, state["cook_cert"])  # raises IntegrityError on any problem
+        for name in self._STATE_FIELDS:
+            object.__setattr__(self, name, state[name])
+        object.__setattr__(self, "_token", _PUBLISH_TOKEN)
+
+    def to_dict(self) -> dict:
+        """Plain-dict form for storage/transport (e.g. a ledger payload)."""
+        cc = self.cook_cert
+        return {
+            "genre_id": self.genre_id, "verifier_digest": self.verifier_digest, "bound": self.bound,
+            "price_curve": self.price_curve, "date": self.date, "elicitation": self.elicitation,
+            "cook_cert": {
+                "draft_digest": cc.draft_digest, "checker_report": cc.checker_report,
+                "ts": cc.ts, "pub": cc.pub, "sig": cc.sig,
+            },
+        }
+
+    def to_json(self) -> str:
+        return canonical_json(self.to_dict())
+
+    @staticmethod
+    def load(data: dict) -> "Claim":
+        """The verifying load path for plain-dict data (e.g. read back from a ledger entry's
+        payload, or off the wire). This — not direct construction — is how a Claim should be
+        rehydrated from storage; it re-runs the full cook-certificate verification before
+        returning anything. Missing/forged/mismatched cert -> IntegrityError, always."""
+        if not isinstance(data, dict):
+            raise IntegrityError("Claim.load requires a dict")
+        required = {"genre_id", "verifier_digest", "bound", "price_curve", "date", "elicitation", "cook_cert"}
+        missing = required - set(data.keys())
+        if missing:
+            raise IntegrityError(f"Claim.load: missing field(s): {sorted(missing)}")
+        cert_data = data["cook_cert"]
+        if not isinstance(cert_data, dict):
+            raise IntegrityError("Claim.load: cook_cert must be a dict")
+        cert_required = {"draft_digest", "checker_report", "ts", "pub", "sig"}
+        cert_missing = cert_required - set(cert_data.keys())
+        if cert_missing:
+            raise IntegrityError(f"Claim.load: cook_cert missing field(s): {sorted(cert_missing)}")
+        cert = CookCertificate(
+            draft_digest=cert_data["draft_digest"], checker_report=cert_data["checker_report"],
+            ts=cert_data["ts"], pub=cert_data["pub"], sig=cert_data["sig"],
+        )
+        draft = DraftClaim(
+            genre_id=data["genre_id"], verifier_digest=data["verifier_digest"], bound=data["bound"],
+            price_curve=data["price_curve"], date=data["date"], elicitation=data["elicitation"],
+        )
+        return Claim.publish(draft, cert)  # re-verifies; raises IntegrityError on any problem
+
+    @staticmethod
+    def from_json(text: str) -> "Claim":
+        return Claim.load(json.loads(text))
 
 
 def compare(a: "Claim", b: "Claim") -> int:
