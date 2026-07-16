@@ -1,0 +1,225 @@
+{
+  "params": {
+    "n_min": 2,
+    "n_max": 6,
+    "trials": 3,
+    "timeout": 60.0,
+    "max_gates": 10,
+    "seed": 0,
+    "solver": "glucose3",
+    "out": "out/oracle_death.json"
+  },
+  "total_wall_time_s": 250.82,
+  "rows": [
+    {
+      "n": 2,
+      "trial": 0,
+      "optimal_gate_count": 2,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0002,
+      "wall_time_s": 0.0015,
+      "gate_counts_tried": [
+        0,
+        1,
+        2
+      ],
+      "detail": "proven optimal: UNSAT for k=0..1, SAT at k=2"
+    },
+    {
+      "n": 2,
+      "trial": 1,
+      "optimal_gate_count": 1,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0,
+      "wall_time_s": 0.0004,
+      "gate_counts_tried": [
+        0,
+        1
+      ],
+      "detail": "proven optimal: UNSAT for k=0..0, SAT at k=1"
+    },
+    {
+      "n": 2,
+      "trial": 2,
+      "optimal_gate_count": 2,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0001,
+      "wall_time_s": 0.001,
+      "gate_counts_tried": [
+        0,
+        1,
+        2
+      ],
+      "detail": "proven optimal: UNSAT for k=0..1, SAT at k=2"
+    },
+    {
+      "n": 3,
+      "trial": 0,
+      "optimal_gate_count": 4,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0126,
+      "wall_time_s": 0.0228,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "detail": "proven optimal: UNSAT for k=0..3, SAT at k=4"
+    },
+    {
+      "n": 3,
+      "trial": 1,
+      "optimal_gate_count": 3,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0011,
+      "wall_time_s": 0.0058,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "detail": "proven optimal: UNSAT for k=0..2, SAT at k=3"
+    },
+    {
+      "n": 3,
+      "trial": 2,
+      "optimal_gate_count": 2,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 0.0002,
+      "wall_time_s": 0.0022,
+      "gate_counts_tried": [
+        0,
+        1,
+        2
+      ],
+      "detail": "proven optimal: UNSAT for k=0..1, SAT at k=2"
+    },
+    {
+      "n": 4,
+      "trial": 0,
+      "optimal_gate_count": 7,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 36.4875,
+      "wall_time_s": 36.5848,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "detail": "proven optimal: UNSAT for k=0..6, SAT at k=7"
+    },
+    {
+      "n": 4,
+      "trial": 1,
+      "optimal_gate_count": 6,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 3.398,
+      "wall_time_s": 3.4634,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "detail": "proven optimal: UNSAT for k=0..5, SAT at k=6"
+    },
+    {
+      "n": 4,
+      "trial": 2,
+      "optimal_gate_count": 6,
+      "proven": true,
+      "timed_out": false,
+      "solver_time_s": 2.6,
+      "wall_time_s": 2.6623,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "detail": "proven optimal: UNSAT for k=0..5, SAT at k=6"
+    },
+    {
+      "n": 5,
+      "trial": 0,
+      "optimal_gate_count": null,
+      "proven": false,
+      "timed_out": true,
+      "solver_time_s": 70.6623,
+      "wall_time_s": 70.8951,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "detail": "timed out at k=7 after 60.066s (per-level timeout=60.0s); k=0..6 were proven UNSAT, k=7 is inconclusive -- no upper bound established at this k"
+    },
+    {
+      "n": 5,
+      "trial": 1,
+      "optimal_gate_count": null,
+      "proven": false,
+      "timed_out": true,
+      "solver_time_s": 67.6166,
+      "wall_time_s": 67.8746,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "detail": "timed out at k=7 after 60.444s (per-level timeout=60.0s); k=0..6 were proven UNSAT, k=7 is inconclusive -- no upper bound established at this k"
+    },
+    {
+      "n": 5,
+      "trial": 2,
+      "optimal_gate_count": null,
+      "proven": false,
+      "timed_out": true,
+      "solver_time_s": 69.0297,
+      "wall_time_s": 69.2989,
+      "gate_counts_tried": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "detail": "timed out at k=7 after 60.007s (per-level timeout=60.0s); k=0..6 were proven UNSAT, k=7 is inconclusive -- no upper bound established at this k"
+    }
+  ]
+}
