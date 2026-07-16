@@ -18,6 +18,13 @@ from assay.analysis.schema import (
 )
 
 
+def _dummy_verify(a, b):
+    return a == b
+
+
+DIGEST = compute_verifier_digest(_dummy_verify, {"tolerance": 0})
+
+
 def make_raw(**overrides):
     raw = {
         "instance_id": "inst-0001",
@@ -25,9 +32,10 @@ def make_raw(**overrides):
         "model": "gpt-x",
         "elicitation": {"scaffold": "cot", "k": 3, "tools": False},
         "price_tier_usd": 5.0,
+        "compute_core_seconds": 120.0,
         "best_gate_count": 42,
         "bound": 50,
-        "verifier_version": "v1",
+        "verifier_digest": DIGEST,
         "date": "2026-07-16",
         "solved": True,
     }
@@ -87,12 +95,20 @@ def test_dump_and_load_path_round_trip(tmp_path):
     {"price_tier_usd": -1},
     {"price_tier_usd": float("nan")},
     {"price_tier_usd": float("inf")},
+    {"compute_core_seconds": 0},
+    {"compute_core_seconds": -5.0},
+    {"compute_core_seconds": float("nan")},
     {"best_gate_count": -1},
     {"best_gate_count": 3.5},
     {"bound": 0},
     {"bound": -1},
-    {"verifier_version": ""},
-    {"verifier_version": 123},
+    {"verifier_digest": ""},
+    {"verifier_digest": "not-a-hex-digest"},
+    {"verifier_digest": "a" * 63},          # too short
+    {"verifier_digest": "a" * 65},          # too long
+    {"verifier_digest": "A" * 64},          # must be lowercase
+    {"verifier_digest": "g" * 64},          # not a hex char
+    {"verifier_digest": 123},
     {"date": "07/16/2026"},
     {"date": "2026-13-40"},
     {"date": 20260716},
@@ -114,6 +130,13 @@ def test_unknown_top_level_field_raises():
 def test_missing_top_level_field_raises():
     raw = make_raw()
     del raw["bound"]
+    with pytest.raises(SchemaError):
+        validate([raw])
+
+
+def test_missing_compute_core_seconds_raises():
+    raw = make_raw()
+    del raw["compute_core_seconds"]
     with pytest.raises(SchemaError):
         validate([raw])
 
@@ -182,12 +205,8 @@ def test_load_non_strict_reports_unparseable_json_as_error():
 
 
 # --------------------------------------------------------------------------- #
-# Verifier identity: optional digest helper + the consistency check
+# Verifier identity: content-addressed digest, enforced -- not a free-text label
 # --------------------------------------------------------------------------- #
-
-def _dummy_verify(a, b):
-    return a == b
-
 
 def test_compute_verifier_digest_is_stable_sha256_hex():
     d = compute_verifier_digest(_dummy_verify, {"tolerance": 0})
@@ -202,31 +221,36 @@ def test_compute_verifier_digest_changes_with_params():
     assert d1 != d2
 
 
-def test_compute_verifier_digest_changes_with_source():
-    d1 = compute_verifier_digest(_dummy_verify, {})
+def test_compute_verifier_digest_changes_with_one_byte_of_source():
+    """Flip effectively one byte of the verifier's source (a trivial rewrite that
+    changes nothing behaviorally-obvious) and the digest must change -- staleness
+    is a fact the code computes, not a version bump a human has to remember."""
+    def verify_v1(a, b):
+        return a == b
 
-    def verify_v3(a, b):
-        return abs(a - b) < 1e-9
-    d3 = compute_verifier_digest(verify_v3, {})
-    assert d1 != d3
+    def verify_v2(a, b):
+        return a==b  # noqa: E225 -- deliberately just whitespace-different source text
+
+    d1 = compute_verifier_digest(verify_v1, {})
+    d2 = compute_verifier_digest(verify_v2, {})
+    assert d1 != d2
 
 
-def test_a_verifier_digest_is_a_valid_verifier_version_value():
-    # compute_verifier_digest is just a convenience -- its output must also pass
-    # the plain non-empty-string requirement validate() enforces on verifier_version.
-    d = compute_verifier_digest(_dummy_verify, {})
-    raw = make_raw(verifier_version=d)
-    [row] = validate([raw])
-    assert row.verifier_version == d
+def test_compute_verifier_digest_rejects_float_params():
+    # Matches assay/integrity.py's canonical_json: floats are rejected outright
+    # because their repr is not portably deterministic across platforms/versions.
+    with pytest.raises(TypeError):
+        compute_verifier_digest(_dummy_verify, {"tolerance": 0.001})
 
 
 def test_assert_same_verifier_passes_when_all_equal():
     rows = validate([make_raw(), make_raw(instance_id="inst-0002")])
-    assert assert_same_verifier(rows) == "v1"
+    assert assert_same_verifier(rows) == DIGEST
 
 
 def test_assert_same_verifier_raises_on_mismatch():
-    rows = validate([make_raw(), make_raw(instance_id="inst-0002", verifier_version="v2")])
+    other_digest = compute_verifier_digest(lambda a, b: a != b, {})
+    rows = validate([make_raw(), make_raw(instance_id="inst-0002", verifier_digest=other_digest)])
     with pytest.raises(VerifierMismatch):
         assert_same_verifier(rows)
 

@@ -64,12 +64,13 @@ def test_runtime_error_messages_contain_no_hardness_assertion():
     bad_rows = [
         {},
         {"instance_id": "", "n": 0, "model": "", "elicitation": {}, "price_tier_usd": -1,
-         "best_gate_count": -1, "bound": 0, "verifier_version": "", "date": "bad", "solved": "no"},
+         "compute_core_seconds": -1, "best_gate_count": -1, "bound": 0, "verifier_digest": "",
+         "date": "bad", "solved": "no"},
         [1, 2, 3],
         {"instance_id": "i", "n": 1, "model": "m",
          "elicitation": {"scaffold": "c", "k": 1, "tools": False}, "price_tier_usd": 1.0,
-         "best_gate_count": None, "bound": 1, "verifier_version": "v1", "date": "2026-07-16",
-         "solved": True},
+         "compute_core_seconds": 100.0, "best_gate_count": None, "bound": 1,
+         "verifier_digest": "1" * 64, "date": "2026-07-16", "solved": True},
     ]
     for raw in bad_rows:
         try:
@@ -87,8 +88,8 @@ def test_runtime_error_messages_contain_no_hardness_assertion():
     except ValueError as e:
         messages.append(str(e))
 
-    row_a = LadderRow("i", 1, "m", Elicitation("c", 1, False), 1.0, 5, 10, "v1", "2026-07-16", True)
-    row_b = LadderRow("i", 1, "m", Elicitation("c", 1, False), 5.0, 5, 10, "v2", "2026-07-16", True)
+    row_a = LadderRow("i", 1, "m", Elicitation("c", 1, False), 1.0, 100.0, 5, 10, "1" * 64, "2026-07-16", True)
+    row_b = LadderRow("i", 1, "m", Elicitation("c", 1, False), 5.0, 500.0, 5, 10, "2" * 64, "2026-07-16", True)
     try:
         find_violations([row_a, row_b])
     except Exception as e:

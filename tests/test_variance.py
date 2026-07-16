@@ -61,12 +61,16 @@ def test_decompose_pure_item_effect_no_interaction():
 # rows_to_grid: verifier consistency + balanced-grid requirement
 # --------------------------------------------------------------------------- #
 
-def _row(instance_id, model, gate_count, verifier_version="v1"):
+_V1 = "1" * 64
+_V2 = "2" * 64
+
+
+def _row(instance_id, model, gate_count, verifier_digest=_V1):
     return LadderRow(
         instance_id=instance_id, n=8, model=model,
         elicitation=Elicitation(scaffold="cot", k=1, tools=False),
-        price_tier_usd=10.0, best_gate_count=gate_count, bound=100,
-        verifier_version=verifier_version, date="2026-07-16", solved=True,
+        price_tier_usd=10.0, compute_core_seconds=1000.0, best_gate_count=gate_count, bound=100,
+        verifier_digest=verifier_digest, date="2026-07-16", solved=True,
     )
 
 
@@ -83,8 +87,8 @@ def test_rows_to_grid_happy_path():
 
 def test_rows_to_grid_raises_on_verifier_mismatch():
     rows = [
-        _row("i0", "m0", 10, verifier_version="v1"),
-        _row("i0", "m1", 12, verifier_version="v2"),
+        _row("i0", "m0", 10, verifier_digest=_V1),
+        _row("i0", "m1", 12, verifier_digest=_V2),
     ]
     with pytest.raises(VerifierMismatch):
         rows_to_grid(rows)
@@ -99,8 +103,8 @@ def test_rows_to_grid_raises_on_incomplete_grid():
 def test_rows_to_grid_uses_bound_for_unsolved():
     unsolved = LadderRow(
         instance_id="i0", n=8, model="m1", elicitation=Elicitation("cot", 1, False),
-        price_tier_usd=10.0, best_gate_count=None, bound=99, verifier_version="v1",
-        date="2026-07-16", solved=False,
+        price_tier_usd=10.0, compute_core_seconds=1000.0, best_gate_count=None, bound=99,
+        verifier_digest=_V1, date="2026-07-16", solved=False,
     )
     rows = [_row("i0", "m0", 10), unsolved, _row("i1", "m0", 8), _row("i1", "m1", 9)]
     grid, instances, models = rows_to_grid(rows)

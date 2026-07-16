@@ -8,12 +8,17 @@ from assay.analysis.monotonicity import (
 )
 
 
-def _row(instance_id, model, price, gate_count, bound=100, solved=True, verifier_version="v1"):
+_V1 = "1" * 64
+_V2 = "2" * 64
+
+
+def _row(instance_id, model, price, gate_count, bound=100, solved=True, verifier_digest=_V1):
     return LadderRow(
         instance_id=instance_id, n=8, model=model,
         elicitation=Elicitation(scaffold="cot", k=1, tools=False),
-        price_tier_usd=price, best_gate_count=gate_count if solved else None,
-        bound=bound, verifier_version=verifier_version, date="2026-07-16", solved=solved,
+        price_tier_usd=price, compute_core_seconds=price * 1000.0 + 1.0,
+        best_gate_count=gate_count if solved else None,
+        bound=bound, verifier_digest=verifier_digest, date="2026-07-16", solved=solved,
     )
 
 
@@ -77,8 +82,8 @@ def test_different_instances_and_models_are_independent():
 
 def test_verifier_mismatch_raises():
     rows = [
-        _row("i0", "m0", 1, 50, verifier_version="v1"),
-        _row("i0", "m0", 5, 60, verifier_version="v2"),
+        _row("i0", "m0", 1, 50, verifier_digest=_V1),
+        _row("i0", "m0", 5, 60, verifier_digest=_V2),
     ]
     with pytest.raises(VerifierMismatch):
         find_violations(rows)

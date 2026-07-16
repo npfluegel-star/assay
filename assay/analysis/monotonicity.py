@@ -20,6 +20,7 @@ different verifier digests are not the same instrument and are never compared.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from dataclasses import dataclass
 from typing import Iterable, List
@@ -27,6 +28,8 @@ from typing import Iterable, List
 import numpy as np
 
 from assay.analysis.schema import Elicitation, LadderRow, assert_same_verifier
+
+_SYNTHETIC_DIGEST = hashlib.sha256(b"assay.analysis.monotonicity:synthetic-verifier-v1").hexdigest()
 
 
 @dataclass(frozen=True)
@@ -122,7 +125,7 @@ def generate_synthetic_ladder(
     violation_rate: float,
     seed: int = 0,
     bound: int = 1000,
-    verifier_version: str = "synthetic-v1",
+    verifier_digest: str = _SYNTHETIC_DIGEST,
     date: str = "2026-07-16",
 ):
     """Build a synthetic ladder grid where, absent injected violations,
@@ -177,7 +180,8 @@ def generate_synthetic_ladder(
                 rows.append(LadderRow(
                     instance_id=iid, n=8, model=model, elicitation=elicitation,
                     price_tier_usd=float(price_tiers[t]),
-                    best_gate_count=val, bound=bound, verifier_version=verifier_version,
+                    compute_core_seconds=float(price_tiers[t]) * 1000.0,
+                    best_gate_count=val, bound=bound, verifier_digest=verifier_digest,
                     date=date, solved=True,
                 ))
 

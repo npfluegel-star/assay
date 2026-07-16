@@ -11,16 +11,36 @@ existence. A row is accepted only if it matches the allowlisted shape exactly --
 default-deny, allowlist the valid, never assume-good. Anything else raises
 SchemaError (the default) or is reported and dropped (partial mode, opt-in only).
 
-`verifier_version` identifies the instrument used to check a submitted circuit.
-README.md's own invariant list says "the verifier fails CLOSED" -- the corollary is
-that two rows carrying different verifier_version values are not the same
-instrument and must never be silently compared or plotted on one curve (a verifier
-bugfix, a tightened tolerance, or a rewritten checker changes what "beat bound B"
-means). `assert_same_verifier()` makes that a checked precondition instead of a
-convention someone has to remember. `compute_verifier_digest()` is an optional
-convenience for producing a verifier_version value that changes automatically when
-the verifier's source or parameters change (sha256 of source + params) -- useful,
-but not required; any non-empty string is a valid verifier_version.
+Two things a row carries beyond the bare minimum, both load-bearing, restored after
+an orchestrator correction on 2026-07-16 (see git log for the revert-then-restore):
+
+1. `compute_core_seconds`, alongside `price_tier_usd`, not instead of it. Price alone
+   is not a hardness certificate -- it decays with hardware (cost per FLOP roughly
+   halves every ~2 years). A "win" at $C in 2028 could be pure hardware deflation
+   with zero algorithmic progress, and a dollar-only schema would report it as real.
+   This is exactly how LCS35 died: Rivest's time-lock puzzle denominated calendar
+   time, so the solver won by waiting 16 years for cheaper silicon, no insight
+   required. RSA's factoring challenge survived because it denominated in
+   core-years at the best-known algorithm. See assay/analysis/compute_norm.py for
+   the conversion and the test that catches the false-win case.
+
+2. `verifier_digest` is a content hash, not a version label. A label prevents
+   staleness only by convention (someone forgets to bump it and two incomparable
+   claims get plotted on one curve silently); a digest makes staleness a fact the
+   code computes. `verifier_digest = sha256(inspect.getsource(verify_fn) +
+   canonical_json(params))`. `assert_same_verifier()` enforces this on every
+   comparison / concatenation. This mirrors `assay/integrity.py`'s
+   `verifier_digest()` (a sibling petal building the Claim/ledger layer on top of
+   keel's sha256-of-source pattern, ~/keel/keel/integrity.py) -- the canonicalization
+   here is kept byte-for-byte identical to that module's `canonical_json` (sorted
+   keys, compact separators, floats rejected outright because their repr isn't
+   portably deterministic) specifically so a digest computed by either module agrees
+   for the same (verify_fn source, params) pair. That module lives on a different
+   branch/worktree and isn't imported here (no cross-worktree coupling at this
+   stage); the formula is reimplemented, not shared, so this is a place a real drift
+   could still creep in if either side's canonicalization changes without the other
+   noticing -- worth reconciling into one shared implementation when these branches
+   merge.
 """
 
 from __future__ import annotations
@@ -28,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import re
 from dataclasses import dataclass
 from datetime import date as _date
 from typing import Any, Callable, Iterable, Optional
@@ -39,14 +60,17 @@ class SchemaError(ValueError):
 
 
 class VerifierMismatch(ValueError):
-    """Raised when rows carrying different verifier_version values are compared or
+    """Raised when rows carrying different verifier_digest values are compared or
     concatenated onto the same price_curve / decomposition. Plotting results from
     two different verifier instruments on one curve is a silent staleness bug."""
 
 
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
 _ALLOWED_ROW_FIELDS = frozenset({
     "instance_id", "n", "model", "elicitation", "price_tier_usd",
-    "best_gate_count", "bound", "verifier_version", "date", "solved",
+    "compute_core_seconds", "best_gate_count", "bound", "verifier_digest",
+    "date", "solved",
 })
 
 _ALLOWED_ELICITATION_FIELDS = frozenset({"scaffold", "k", "tools"})
@@ -88,37 +112,55 @@ class Elicitation:
 
 
 # --------------------------------------------------------------------------- #
-# Verifier identity -- optional content-digest helper + the consistency check
+# Verifier identity -- content-addressed digest, enforced (not a free-text label)
 # --------------------------------------------------------------------------- #
 
+def _reject_floats(obj: Any) -> None:
+    """Floats have no portably-deterministic repr, so they can't be hashed
+    reproducibly. Matches assay/integrity.py's canonical_json exactly."""
+    if isinstance(obj, float):
+        raise TypeError(f"canonical params: floats are not canonically serializable (ambiguous repr): {obj!r}")
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if not isinstance(k, str):
+                raise TypeError(f"canonical params requires string keys, got {k!r}")
+            _reject_floats(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            _reject_floats(v)
+
+
+def _canonical_params_json(params: dict) -> str:
+    _reject_floats(params)
+    return json.dumps(params, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+
+
 def compute_verifier_digest(verify_fn: Callable, params: Optional[dict] = None) -> str:
-    """sha256(source of verify_fn + canonical_json(params)) as a hex digest.
-    Optional convenience for producing a `verifier_version` value that changes
-    automatically whenever the verifier's source or parameters change -- a plain
-    label only prevents staleness by someone remembering to bump it; this makes it
-    a structural fact instead. Not required: any non-empty string is a valid
-    verifier_version."""
+    """sha256(source of verify_fn + canonical_json(params)) as a lowercase hex
+    digest. This is the value that goes in `verifier_digest` -- a content fact, not
+    a version someone has to remember to bump. Flip one byte of verify_fn's source
+    (a bugfix, a tightened tolerance, a rewritten branch) and the digest changes."""
     src = inspect.getsource(verify_fn)
-    canon = json.dumps(params or {}, sort_keys=True, separators=(",", ":"))
+    canon = _canonical_params_json(params or {})
     return hashlib.sha256((src + canon).encode("utf-8")).hexdigest()
 
 
 def assert_same_verifier(rows: Iterable["LadderRow"]) -> str:
-    """Return the shared verifier_version across `rows`, or raise VerifierMismatch.
+    """Return the shared verifier_digest across `rows`, or raise VerifierMismatch.
     Call this before comparing two rows or concatenating points onto one
     price_curve / variance decomposition -- never assume two rows are on the same
     instrument just because they happen to be adjacent in a file."""
     rows = list(rows)
-    versions = {r.verifier_version for r in rows}
-    if not versions:
+    digests = {r.verifier_digest for r in rows}
+    if not digests:
         raise VerifierMismatch("no rows to compare -- cannot assert a shared verifier")
-    if len(versions) > 1:
+    if len(digests) > 1:
         raise VerifierMismatch(
-            f"rows span {len(versions)} distinct verifier_version values: {sorted(versions)} "
+            f"rows span {len(digests)} distinct verifier_digest values: {sorted(digests)} "
             "-- these are not the same instrument and cannot be compared or plotted "
             "on one price_curve"
         )
-    return next(iter(versions))
+    return next(iter(digests))
 
 
 # --------------------------------------------------------------------------- #
@@ -132,9 +174,10 @@ class LadderRow:
     model: str
     elicitation: Elicitation
     price_tier_usd: float
+    compute_core_seconds: float
     best_gate_count: Optional[int]
     bound: int
-    verifier_version: str
+    verifier_digest: str
     date: str            # ISO 8601, YYYY-MM-DD
     solved: bool          # did anything verify at all (not: did it beat bound)
 
@@ -145,9 +188,10 @@ class LadderRow:
             "model": self.model,
             "elicitation": self.elicitation.to_dict(),
             "price_tier_usd": self.price_tier_usd,
+            "compute_core_seconds": self.compute_core_seconds,
             "best_gate_count": self.best_gate_count,
             "bound": self.bound,
-            "verifier_version": self.verifier_version,
+            "verifier_digest": self.verifier_digest,
             "date": self.date,
             "solved": self.solved,
         }
@@ -203,6 +247,11 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
               and price_tier_usd >= 0 and _finite(price_tier_usd),
               f"row {index}: price_tier_usd must be a finite number >= 0, got {price_tier_usd!r}")
 
+    compute_core_seconds = raw["compute_core_seconds"]
+    _require(isinstance(compute_core_seconds, (int, float)) and not isinstance(compute_core_seconds, bool)
+              and compute_core_seconds > 0 and _finite(compute_core_seconds),
+              f"row {index}: compute_core_seconds must be a finite number > 0, got {compute_core_seconds!r}")
+
     best_gate_count = raw["best_gate_count"]
     _require(best_gate_count is None or (
                 isinstance(best_gate_count, int) and not isinstance(best_gate_count, bool)
@@ -213,9 +262,10 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
     _require(isinstance(bound, int) and not isinstance(bound, bool) and bound >= 1,
               f"row {index}: bound must be an int >= 1, got {bound!r}")
 
-    verifier_version = raw["verifier_version"]
-    _require(isinstance(verifier_version, str) and verifier_version.strip(),
-              f"row {index}: verifier_version must be a non-empty str, got {verifier_version!r}")
+    verifier_digest = raw["verifier_digest"]
+    _require(isinstance(verifier_digest, str) and bool(_SHA256_HEX.match(verifier_digest)),
+              f"row {index}: verifier_digest must be a 64-char lowercase sha256 hex digest, "
+              f"got {verifier_digest!r}")
 
     date_str = raw["date"]
     _require(isinstance(date_str, str), f"row {index}: date must be a str, got {date_str!r}")
@@ -239,8 +289,8 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
 
     return LadderRow(
         instance_id=instance_id, n=n, model=model, elicitation=elicitation,
-        price_tier_usd=float(price_tier_usd),
-        best_gate_count=best_gate_count, bound=bound, verifier_version=verifier_version,
+        price_tier_usd=float(price_tier_usd), compute_core_seconds=float(compute_core_seconds),
+        best_gate_count=best_gate_count, bound=bound, verifier_digest=verifier_digest,
         date=date_str, solved=solved,
     )
 
