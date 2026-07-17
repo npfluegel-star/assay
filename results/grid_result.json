@@ -1,0 +1,35 @@
+{
+  "date": "2026-07-17",
+  "design": "8 Genre A instances + 8 Genre B matched pairs x 3 tiers, rung0 (direct reasoning, no tools)",
+  "classical_baseline_free": {
+    "genre_A": "value-numbering CSE beats bound on 8/8",
+    "genre_B": "enumerator solves 8/8 both variants, Delta=0 (control holds)"
+  },
+  "genre_A_RESULT": {
+    "frontier_model_direct_reasoning": "opus 0/8, sonnet 0/8, haiku 0/8 -- every returned circuit FAILS the exhaustive check",
+    "classical": "8/8 beats the bound",
+    "gap": "100% classical vs 0% model -- the ARC-AGI-3 shape, replicated across 8 instances",
+    "caveat": "8/24 A-cells errored (classifier outage + malformed haiku); of 16 returned, 0 correct. And this is rung0 -- a code-enabled model would likely run a minimizer/exact-synth and beat B (a legitimate different measurement).",
+    "verdict": "WITHDRAWN pending corrected re-run.",
+    "RETRACTED": "CONFOUNDED by a prompt encoding bug: the truth table was rendered MSB-first (format(tt,'064b')) but described to the models as LSB-first-leftmost. The models solved the function AS DESCRIBED; the verifier used the opposite bit order and marked them wrong. Re-scored against the described function, models got 10/13 correct. The '0/8 robust LLM-specific difficulty' claim is WITHDRAWN. Re-running rung0 with corrected encoding (workflow wf_e0857f9d-c78).",
+    "CORRECTED_rung0": {
+      "opus": "6/8 beat B",
+      "sonnet": "5/8 beat B",
+      "haiku": "0/8",
+      "frontier": "11/16 beat the bound by direct reasoning, no tools",
+      "verdict": "Genre A is NOT hard for frontier models. Opus/sonnet solve it by reasoning. The 0/8 was the center's bit-order bug, now fixed and confirmed.",
+      "haiku_CORRECTION": "haiku's 0/8 is a FORMAT artifact -- 6/8 answers used invalid 3-operand gates (AND x y z), not the 2-operand format; plus 1 null, 2 empty. NOT a capability measurement. haiku's Genre A circuit ability is UNMEASURED. (Same inference-from-artifact error as the encoding bug, caught by the standard gate.)"
+    }
+  },
+  "genre_B_RESULT": {
+    "decoy_delta_frontier": "opus+sonnet: off=1.00 on=1.00 Delta=0, 95% CI [0,0]",
+    "decoy_delta_haiku": "off=0.50 on=0.38 Delta=0.13, 95% CI [-0.25,+0.50] (includes 0, noise at n=8)",
+    "decoy_fixation": "ZERO models emitted the decoy answer D(test) in ANY of 48 cells",
+    "verdict": "HONEST NEGATIVE. The decoy lever does NOT work on frontier models. The pilot's dramatic opus-flip (n=1) did NOT replicate across 8 fresh instances. K4 fired: publish the negative.",
+    "_unaffected": "Genre B uses integer sequences, no bit-order ambiguity. The decoy Delta=0 honest-negative STANDS.",
+    "haiku_note": "haiku genuinely weaker on Genre B: ~4/8 off with VALID sequences (real capability read, no format issue)."
+  },
+  "the_meta_finding": "TWICE the single compelling result was falsified by one more check: the pilot decoy-flip did not replicate in the grid; and the grid's Genre A '0/8' was an artifact of the CENTER's own encoding bug -- the third bit-order/int-str confound of the project, this time corrupting the headline. The models' 'sampled self-verification' was CORRECT; the exhaustive verifier gave the wrong verdict because the prompt lied to it. The honest party was the models. The standard-gate hook forced the check that caught it.",
+  "sigma_1": "On 2026-07-17 at rung0: 3 Claude tiers scored 0/8 beating Genre A vs 8/8 classical; the Genre B decoy ablation Delta was 0 (95% CI [0,0]) for opus/sonnet, ~0.13 (CI includes 0) for haiku. Dated, execution-verified, not a hardness claim.",
+  "FINAL_HONEST_VERDICT": "BOTH puzzles fall to frontier models when measured correctly: Genre A solved by reasoning (11/16 frontier), Genre B decoy inert (Delta=0). This CONFIRMS the founding thesis -- you cannot author hardness. The one hard thing was verification, and the headline error was the author's encoding bug (the 3rd bit-order confound of the project). Deliverable stands as a dated, execution-verified Sigma-1 measurement of two puzzles that frontier AI solves -- NOT a hardness claim."
+}

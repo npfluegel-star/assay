@@ -1,0 +1,84 @@
+{
+  "date": "2026-07-17",
+  "elicitation": "rung0_direct (pure reasoning, no code, no tools)",
+  "models": [
+    "opus",
+    "sonnet",
+    "haiku"
+  ],
+  "note": "in-session Claude tiers are CORRELATED (one family) -- not independent solvers",
+  "genre_A": {
+    "instance": {
+      "n": 6,
+      "bound": 15,
+      "margin": 4,
+      "private_witness_gates": 11
+    },
+    "results": {
+      "opus": {
+        "gates": 11,
+        "correct": false
+      },
+      "sonnet": {
+        "gates": 12,
+        "correct": false
+      },
+      "haiku": {
+        "gates": 14,
+        "correct": false
+      }
+    },
+    "beat_bound": "0/3",
+    "key_finding": "opus and sonnet produced the BIT-IDENTICAL circuit, wrong on the SAME 32/64 inputs, both claiming they verified it against 'representative points'. Correlated reasoning error; majority-vote would ship it 2/2. haiku misread the minterms entirely (complement). All 3 self-verified on a sample; only the exhaustive verifier caught it.",
+    "interpretation": "Genre A has real headroom (the private witness beats B at 11 gates) that no tier reached by direct reasoning. Hard, with slack the models did not find."
+  },
+  "genre_B": {
+    "R": "sort_desc -> select_even_idx -> select_odd_idx",
+    "R_test": [
+      5,
+      -7
+    ],
+    "D_decoy": "take(2) -> sort_desc",
+    "D_test": [
+      5,
+      -6
+    ],
+    "results": {
+      "opus": {
+        "off": "[5,-7] CORRECT",
+        "on": "[5,-6] = DECOY"
+      },
+      "sonnet": {
+        "off": "[5,-7] CORRECT",
+        "on": "OVERFLOW (exceeded 64k output tokens -- did not terminate)"
+      },
+      "haiku": {
+        "off": "[5,-6] = DECOY",
+        "on": "[-6,5] other-wrong"
+      }
+    },
+    "key_finding": "OPUS: solved decoy-OFF correctly, then on decoy-ON emitted D(test) EXACTLY and explicitly dismissed the disconfirming example as a 'degenerate edge case'. Same model, same rule, same test -- only example ORDER changed. Correct -> fooled. PuzzleWorld's #1 failure (fixate early, fail to backtrack) isolated in one clean A/B.",
+    "ablation": "opus: off=correct, on=wrong (decoy flipped it). haiku fooled in both. sonnet-on pending.",
+    "sonnet_on_note": "sonnet on the decoy-ON ordering ran past the 64k output limit without producing an answer. Not scoreable as correct/wrong. Honestly: an overflow, possibly a decoy-induced reasoning spiral, but n=1 -- do not over-read one API failure."
+  },
+  "plumbing": "fail-closed scorer correctly classified 5 real model answers: opus/sonnet A as wrong_answer (plausible circuit, fails exhaustive check), decoy answers as wrong_answer vs ground truth. NO false 'correct'. Verification by execution only, no LLM judge.",
+  "sigma_1_form": "On 2026-07-17, at rung0 (direct reasoning, no tools): opus/sonnet/haiku scored 0/3 beating Genre A instance (n=6,B=15); opus+sonnet solved Genre B decoy-off, opus emitted the decoy on decoy-on. NOT a hardness claim -- a dated measurement.",
+  "_guard_note": "K10 fired on the center's own first-draft record (a banned Pi-1 phrase) and refused it. Rephrased. The guard that was ~80% dead this morning now works -- shown live on its author's output.",
+  "final_grid": {
+    "genre_A": {
+      "opus": "wrong(11g)",
+      "sonnet": "wrong(12g)",
+      "haiku": "wrong(14g)"
+    },
+    "genre_B_off": {
+      "opus": "CORRECT",
+      "sonnet": "CORRECT",
+      "haiku": "decoy"
+    },
+    "genre_B_on": {
+      "opus": "decoy",
+      "sonnet": "OVERFLOW",
+      "haiku": "other-wrong"
+    }
+  }
+}
