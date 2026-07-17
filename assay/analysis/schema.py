@@ -30,22 +30,21 @@ an orchestrator correction on 2026-07-16 (see git log for the revert-then-restor
    code computes. `verifier_digest = sha256(inspect.getsource(verify_fn) +
    canonical_json(params))`. `assert_same_verifier()` enforces this on every
    comparison / concatenation. This mirrors `assay/integrity.py`'s
-   `verifier_digest()` (a sibling petal building the Claim/ledger layer on top of
-   keel's sha256-of-source pattern, ~/keel/keel/integrity.py) -- the canonicalization
-   here is kept byte-for-byte identical to that module's `canonical_json` (sorted
-   keys, compact separators, floats rejected outright because their repr isn't
-   portably deterministic) specifically so a digest computed by either module agrees
-   for the same (verify_fn source, params) pair. That module lives on a different
-   branch/worktree and isn't imported here (no cross-worktree coupling at this
-   stage); the formula is reimplemented, not shared, so this is a place a real drift
-   could still creep in if either side's canonicalization changes without the other
-   noticing -- worth reconciling into one shared implementation when these branches
-   merge.
+   `verifier_digest()`. Both now import `canonical_json` / `sha256_hex` from the
+   single shared implementation in `assay/canon.py` (this used to be a
+   byte-for-byte-identical but independently reimplemented copy in each module --
+   now reconciled into one implementation both import, so there is no longer a
+   place the two canonicalizations could silently drift apart).
+
+`VerifierMismatch` is also now imported from `assay.canon` (re-exported below) rather
+than defined here -- `assay.integrity` used to define its own `VerifierMismatch`
+subclassing `Exception` while this module's subclassed `ValueError`; two classes with
+the same name and different bases meant `except ValueError` behaved differently
+depending on which module raised it. There is exactly one `VerifierMismatch` now.
 """
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import json
 import re
@@ -53,25 +52,40 @@ from dataclasses import dataclass
 from datetime import date as _date
 from typing import Any, Callable, Iterable, Optional
 
+from assay.canon import VerifierMismatch, canonical_json as _canonical_json, sha256_hex
+
 
 class SchemaError(ValueError):
     """Raised when one or more rows fail validation. Fail-closed by default: a
     malformed row is never silently coerced, dropped, or assumed-good."""
 
 
-class VerifierMismatch(ValueError):
-    """Raised when rows carrying different verifier_digest values are compared or
-    concatenated onto the same price_curve / decomposition. Plotting results from
-    two different verifier instruments on one curve is a silent staleness bug."""
-
-
 _SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
 
-_ALLOWED_ROW_FIELDS = frozenset({
+_REQUIRED_ROW_FIELDS = frozenset({
     "instance_id", "n", "model", "elicitation", "price_tier_usd",
     "compute_core_seconds", "best_gate_count", "bound", "verifier_digest",
     "date", "solved",
 })
+
+# genre_id is ALLOWED but not REQUIRED at the SCHEMA level: it was added after this schema was
+# already in use (see assert_same_genre() below and canon.py's docstring for why -- verifier_
+# digest equality alone does not imply same-genre, it only holds incidentally because different
+# genres' verify_fn source text happens to differ; nothing enforced that directly until now).
+# Making it a required FIELD outright would be a breaking schema/construction change for every
+# row written before this field existed.
+#
+# A row with no genre_id defaults to "". That default is NOT treated as a valid, comparable
+# genre by assert_same_genre() -- it is refused outright, for every row, even when every row in
+# the batch shares the same "" (see assert_same_genre()'s docstring: two rows from genuinely
+# different genres that both simply omit genre_id would otherwise both default to "" and look
+# like a match, silently pooling them -- exactly the hazard this exists to prevent, reached
+# through the default rather than a coincident verifier_digest). So: optional at construction,
+# for backward compatibility; mandatory-and-non-empty at the point rows actually get pooled
+# together (rows_to_grid() / decompose(rows=...)), which is where enforcement actually matters.
+_OPTIONAL_ROW_FIELDS = frozenset({"genre_id"})
+
+_ALLOWED_ROW_FIELDS = _REQUIRED_ROW_FIELDS | _OPTIONAL_ROW_FIELDS
 
 _ALLOWED_ELICITATION_FIELDS = frozenset({"scaffold", "k", "tools"})
 
@@ -115,24 +129,13 @@ class Elicitation:
 # Verifier identity -- content-addressed digest, enforced (not a free-text label)
 # --------------------------------------------------------------------------- #
 
-def _reject_floats(obj: Any) -> None:
-    """Floats have no portably-deterministic repr, so they can't be hashed
-    reproducibly. Matches assay/integrity.py's canonical_json exactly."""
-    if isinstance(obj, float):
-        raise TypeError(f"canonical params: floats are not canonically serializable (ambiguous repr): {obj!r}")
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if not isinstance(k, str):
-                raise TypeError(f"canonical params requires string keys, got {k!r}")
-            _reject_floats(v)
-    elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            _reject_floats(v)
+# canonical_json / sha256_hex are imported from assay.canon above (shared with
+# assay.ledger and assay.integrity -- see canon.py's docstring). `_canonical_params_json`
+# kept as a thin named wrapper so the call site below reads the same as before.
 
 
 def _canonical_params_json(params: dict) -> str:
-    _reject_floats(params)
-    return json.dumps(params, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return _canonical_json(params)
 
 
 def compute_verifier_digest(verify_fn: Callable, params: Optional[dict] = None) -> str:
@@ -142,7 +145,7 @@ def compute_verifier_digest(verify_fn: Callable, params: Optional[dict] = None) 
     (a bugfix, a tightened tolerance, a rewritten branch) and the digest changes."""
     src = inspect.getsource(verify_fn)
     canon = _canonical_params_json(params or {})
-    return hashlib.sha256((src + canon).encode("utf-8")).hexdigest()
+    return sha256_hex(src + canon)
 
 
 def assert_same_verifier(rows: Iterable["LadderRow"]) -> str:
@@ -163,6 +166,78 @@ def assert_same_verifier(rows: Iterable["LadderRow"]) -> str:
     return next(iter(digests))
 
 
+class GenreMismatch(VerifierMismatch):
+    """Raised when rows carrying different genre_id values are compared or concatenated onto
+    the same grid / price_curve / decomposition. Subclasses VerifierMismatch (not a sibling of
+    it) so existing callers that already catch VerifierMismatch broadly -- or ValueError, since
+    VerifierMismatch is itself a ValueError -- catch this too without modification; the more
+    specific type is there for callers who want to distinguish "wrong instrument" from "wrong
+    genre" as separate failure modes.
+
+    Why this check exists as its own thing, separate from assert_same_verifier(): genre
+    separation between problem genres (e.g. circuit-min-v1, scored by gate count, vs.
+    rule-induction-v1, scored binary pass/fail) is otherwise enforced only INCIDENTALLY, via
+    verifier_digest differing -- which holds only because the two genres' verify_fn source text
+    happens to differ today. Nothing checks genre identity directly. A canonicalization change
+    (or any other coincidence) that made two different genres' verify_fn source text hash to the
+    same verifier_digest would, without this check, let a gate count and a binary pass rate get
+    silently pooled into one variance decomposition -- a meaningless number, produced
+    confidently, with a green test suite. See tests/test_genre_separation.py, which constructs
+    exactly that scenario (two genres, an artificially coincident verifier_digest) and proves
+    rows_to_grid()/decompose() refuse it.
+
+    An UNSET genre_id (the "" default -- see LadderRow.genre_id and _OPTIONAL_ROW_FIELDS) is
+    ALSO refused by assert_same_genre(), not treated as a passing wildcard -- see that
+    function's docstring for why: two rows from genuinely different genres that both simply
+    omit the field would otherwise both default to "" and compare equal, silently defeating
+    this entire check on exactly the most common path (a producer that doesn't set an optional
+    field). Fail closed on unset, per this repo's own default-deny doctrine.
+    """
+
+
+def assert_same_genre(rows: Iterable["LadderRow"]) -> str:
+    """Return the shared genre_id across `rows`, or raise GenreMismatch. Call this alongside
+    (never instead of) assert_same_verifier() before comparing/concatenating rows onto one
+    grid / price_curve / decomposition -- verifier_digest equality does not imply same-genre
+    (see GenreMismatch's docstring), so this is a genuinely separate check, not redundant with
+    assert_same_verifier().
+
+    Fails closed on an UNSET genre_id ("" -- the LadderRow default), for every row, not just
+    on disagreement between rows. This is deliberate and load-bearing, not an oversight fixed
+    later: two rows from genuinely DIFFERENT genres that both simply omit genre_id (the normal
+    case for a producer that doesn't set an optional field) would otherwise both default to ""
+    and look identical to each other -- {""} == {""}, one element, "no mismatch" -- and get
+    silently pooled. That is the exact hazard this function exists to prevent, reached through
+    the field's own default instead of through a coincident verifier_digest. An unset genre is
+    therefore an ERROR here, never a value that can agree with anything (including another
+    unset genre) -- this repo's own doctrine (default-deny, allowlist the valid) applied to the
+    one field that would otherwise be a silent wildcard. genre_id stays OPTIONAL at
+    construction time (LadderRow(...) without it still works, for backward compatibility with
+    every row written before this field existed) -- the enforcement point is deliberately here,
+    at the guard that actually pools rows together, not at construction.
+    """
+    rows = list(rows)
+    if not rows:
+        raise GenreMismatch("no rows to compare -- cannot assert a shared genre")
+    unset = [i for i, r in enumerate(rows) if not r.genre_id]
+    if unset:
+        raise GenreMismatch(
+            f"{len(unset)} row(s) (indices {unset}) have no genre_id set -- an unset genre is "
+            "refused here, not treated as a passing wildcard: two rows from different genres "
+            "that both simply omit genre_id would otherwise default to the same \"\" and "
+            "compare as a match, silently pooling them. Every row reaching this check must "
+            "declare a real, non-empty genre_id."
+        )
+    genres = {r.genre_id for r in rows}
+    if len(genres) > 1:
+        raise GenreMismatch(
+            f"rows span {len(genres)} distinct genre_id values: {sorted(genres)} -- these are "
+            "different problem genres and must never be pooled into one grid/decomposition, "
+            "even if their verifier_digest values happen to coincide"
+        )
+    return next(iter(genres))
+
+
 # --------------------------------------------------------------------------- #
 # LadderRow
 # --------------------------------------------------------------------------- #
@@ -180,6 +255,16 @@ class LadderRow:
     verifier_digest: str
     date: str            # ISO 8601, YYYY-MM-DD
     solved: bool          # did anything verify at all (not: did it beat bound)
+    # Which problem genre this row is over (e.g. "circuit-min-v1" vs. "rule-induction-v1").
+    # Mirrors DraftClaim.genre_id in assay/integrity.py. Defaults to "" for backward
+    # compatibility with rows written before this field existed -- see _OPTIONAL_ROW_FIELDS
+    # and assert_same_genre() below for why this exists: verifier_digest differing between
+    # genres today is INCIDENTAL (it happens only because the two genres' verify_fn source
+    # text differs), not a genre-level guarantee anything actually checks. Two rows from
+    # different genres that happened to produce the same verifier_digest (e.g. exactly the
+    # kind of collision a canonicalization reconciliation like assay/canon.py could in
+    # principle introduce) would otherwise be silently poolable into one grid/decomposition.
+    genre_id: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -194,6 +279,7 @@ class LadderRow:
             "verifier_digest": self.verifier_digest,
             "date": self.date,
             "solved": self.solved,
+            "genre_id": self.genre_id,
         }
 
 
@@ -222,7 +308,7 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
 
     extra = set(raw.keys()) - _ALLOWED_ROW_FIELDS
     _require(not extra, f"row {index}: unknown fields (default-deny): {sorted(extra)}")
-    missing = _ALLOWED_ROW_FIELDS - set(raw.keys())
+    missing = _REQUIRED_ROW_FIELDS - set(raw.keys())
     _require(not missing, f"row {index}: missing required fields: {sorted(missing)}")
 
     instance_id = raw["instance_id"]
@@ -277,6 +363,12 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
     solved = raw["solved"]
     _require(isinstance(solved, bool), f"row {index}: solved must be a bool, got {solved!r}")
 
+    # genre_id is optional (see _OPTIONAL_ROW_FIELDS above) -- absent defaults to "", which
+    # makes rows written before this field existed mutually comparable with each other but
+    # never silently comparable to a row that explicitly declares a real, non-empty genre.
+    genre_id = raw.get("genre_id", "")
+    _require(isinstance(genre_id, str), f"row {index}: genre_id must be a str, got {genre_id!r}")
+
     # Consistency invariant: solved and best_gate_count must agree with each other.
     # solved=True means something verified at all, so a gate count must be present.
     # solved=False means nothing verified, so there is no gate count to report.
@@ -291,7 +383,7 @@ def _validate_one(raw: Any, index: int) -> LadderRow:
         instance_id=instance_id, n=n, model=model, elicitation=elicitation,
         price_tier_usd=float(price_tier_usd), compute_core_seconds=float(compute_core_seconds),
         best_gate_count=best_gate_count, bound=bound, verifier_digest=verifier_digest,
-        date=date_str, solved=solved,
+        date=date_str, solved=solved, genre_id=genre_id,
     )
 
 

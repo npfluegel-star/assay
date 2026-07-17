@@ -40,7 +40,13 @@ from typing import Iterable, Optional, Sequence
 
 import numpy as np
 
-from assay.analysis.schema import LadderRow, VerifierMismatch, assert_same_verifier
+from assay.analysis.schema import (
+    GenreMismatch,
+    LadderRow,
+    VerifierMismatch,
+    assert_same_genre,
+    assert_same_verifier,
+)
 
 
 @dataclass(frozen=True)
@@ -56,7 +62,7 @@ class VarianceComponents:
     grand_mean: float
 
 
-def decompose(grid: np.ndarray) -> VarianceComponents:
+def decompose(grid: np.ndarray, rows: Optional[Iterable["LadderRow"]] = None) -> VarianceComponents:
     """Two-way random-effects ANOVA variance-components decomposition.
 
     `grid`: a (n_instances, n_models) array of real-valued scores (this function is
@@ -66,7 +72,22 @@ def decompose(grid: np.ndarray) -> VarianceComponents:
     closed on anything else -- a caller with unsolved/missing cells must make an
     explicit choice about how to fill them (e.g. fall back to `bound`) before
     calling this, never have NaNs silently ignored here.
+
+    `rows`: optional -- the exact LadderRow objects `grid` was built from (e.g. via
+    rows_to_grid()). When given, decompose() independently re-checks
+    assert_same_verifier() and assert_same_genre() before proceeding, as defense in
+    depth alongside rows_to_grid()'s own check -- for a caller who builds `grid`
+    through some other path and wants the same "never silently pool two
+    instruments, or two genres, into one decomposition" guarantee at the point of
+    decomposition itself. Omitted entirely (the default), decompose() has no row
+    identity to check and trusts the caller, exactly as before this parameter
+    existed -- fully backward compatible with every existing `decompose(grid)` call.
     """
+    if rows is not None:
+        rows = list(rows)
+        assert_same_verifier(rows)
+        assert_same_genre(rows)
+
     grid = np.asarray(grid, dtype=float)
     if grid.ndim != 2:
         raise ValueError(f"grid must be 2D (n_instances, n_models), got shape {grid.shape}")
@@ -139,11 +160,17 @@ def rows_to_grid(rows: Iterable[LadderRow], value: str = "best_gate_count",
     grid (every instance x every model, exactly once) -- a partial grid must be
     resolved by the caller (e.g. drop instances with missing cells), never silently
     zero-filled here.
+
+    Also enforces assert_same_genre() -- not redundant with assert_same_verifier():
+    verifier_digest differing between genres today is INCIDENTAL (it happens only
+    because different genres' verify_fn source text happens to differ), not a
+    genre-level guarantee anything else checks. See GenreMismatch's docstring.
     """
     rows = list(rows)
     if not rows:
         raise ValueError("no rows given")
     assert_same_verifier(rows)
+    assert_same_genre(rows)
 
     instance_ids = sorted({r.instance_id for r in rows})
     models = sorted({r.model for r in rows})

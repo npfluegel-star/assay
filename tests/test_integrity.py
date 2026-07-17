@@ -8,7 +8,6 @@ import dataclasses
 import importlib
 import importlib.util
 import inspect
-import os
 import pickle
 import sys
 from pathlib import Path
@@ -365,30 +364,13 @@ def test_compare_ok_on_matching_verifier():
     assert compare(claim_a, claim_a) == 0
 
 
-# --- no hardness assertion anywhere in this package's output surface ---
-
-FORBIDDEN_PHRASES = [
-    "cannot solve", "can't solve", "cant solve", "unsolvable", "ai can't", "ai cant",
-    "impossible", "too hard for",
-]
-
-
-def _all_py_files():
-    root = os.path.dirname(os.path.abspath(__import__("assay").__file__))
-    for dirpath, _dirnames, filenames in os.walk(root):
-        for name in filenames:
-            if name.endswith(".py"):
-                yield os.path.join(dirpath, name)
-
-
-def test_no_hardness_assertion_anywhere_in_package():
-    hits = []
-    for path in _all_py_files():
-        text = open(path, encoding="utf-8").read().lower()
-        for phrase in FORBIDDEN_PHRASES:
-            if phrase in text:
-                hits.append((path, phrase))
-    assert hits == [], f"hardness assertion phrase(s) found: {hits}"
+# The package-wide "no hardness assertion in source" scan used to be duplicated here, in
+# tests/test_no_hardness_assertion.py, and in tests/test_no_hardness_assertions.py -- three
+# petals each independently built the same guard (and the plural one grepped test files
+# including the singular one's own fixtures, tripping on phrases the singular file legitimately
+# contains as test data). Collapsed to the single canonical test in
+# tests/test_no_hardness_assertion.py, which now AST-scans string literals/docstrings (not
+# identifiers, not comments) across the whole `assay` package -- see that file.
 
 
 # --- mutation-has-teeth: proves the "invalid cert always raises" tests are not toothless ---

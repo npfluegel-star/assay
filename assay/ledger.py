@@ -31,16 +31,22 @@ convention. This module keeps keel's basic shape (one JSONL file, one JSON objec
 `os.makedirs` + append) but adds everything keel doesn't have: canonical serialization, the
 prev_hash/entry_hash chain, per-(genre_id, verifier_digest) chain partitioning, and
 `verify_chain()` with exact-index break reporting. It is a strict superset, not a rewrite.
+
+`canonical_json` / `sha256_hex` live in assay/canon.py, shared with assay.integrity and
+assay.analysis.schema (all three petals independently built byte-identical copies; see
+canon.py's docstring) — re-exported here so `from assay import ledger; ledger.canonical_json`
+keeps working unchanged.
 """
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
+
+from assay.canon import canonical_json, sha256_hex
 
 __all__ = [
     "LEDGER_DIR",
@@ -64,36 +70,6 @@ class ChainMismatch(Exception):
     (genre_id, verifier_digest) pair. This should be structurally unreachable (routing is by
     that pair), but the check is here as defense in depth: never silently extend a foreign
     chain — refuse and force a fresh one."""
-
-
-def _reject_floats(obj: Any) -> None:
-    """Canonical serialization must be deterministic or the hashes are meaningless. Float
-    repr is not portably deterministic (0.1 vs 0.10000000000000001 across platforms/versions)
-    so floats are rejected outright rather than silently accepted into the hash input."""
-    if isinstance(obj, float):
-        raise TypeError(
-            f"canonical_json: floats are not canonically serializable (ambiguous repr): {obj!r} "
-            "— use an int (e.g. nanoseconds instead of seconds) or a string"
-        )
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if not isinstance(k, str):
-                raise TypeError(f"canonical_json requires string keys, got {k!r}")
-            _reject_floats(v)
-    elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            _reject_floats(v)
-
-
-def canonical_json(obj: Any) -> str:
-    """Deterministic serialization used as hash input: sorted keys, compact separators, no
-    float ambiguity. Two calls with equal data ALWAYS produce byte-identical output."""
-    _reject_floats(obj)
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-
-
-def sha256_hex(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,28 @@
+[project]
+name = "assay"
+version = "0.1.0"
+description = "Emits dated, priced, falsifiable Sigma-1 claims about circuit-minimization bounds -- never a Pi-1 hardness assertion."
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",       # assay.analysis (variance decomposition, monotonicity, compute normalization)
+    "cryptography", # assay.integrity (Ed25519 cook-certificate signing/verification)
+]
+
+[project.optional-dependencies]
+# SAT-based exact circuit synthesis (assay.exact). A real, heavier native-extension
+# dependency -- not every environment that exercises the rest of the package needs it.
+# tests/test_exact.py uses `pytest.importorskip("pysat", ...)` so the suite SKIPS those
+# tests cleanly (rather than erroring collection) when this extra isn't installed.
+exact = [
+    "python-sat==1.9.dev5",
+]
+dev = [
+    "pytest",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

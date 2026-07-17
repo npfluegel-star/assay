@@ -63,14 +63,17 @@ def test_decompose_pure_item_effect_no_interaction():
 
 _V1 = "1" * 64
 _V2 = "2" * 64
+_GENRE = "circuit-min-v1"  # assert_same_genre() now refuses an unset genre_id (see
+                           # tests/test_genre_separation.py) -- every row that reaches
+                           # rows_to_grid() in this file must declare one explicitly.
 
 
-def _row(instance_id, model, gate_count, verifier_digest=_V1):
+def _row(instance_id, model, gate_count, verifier_digest=_V1, genre_id=_GENRE):
     return LadderRow(
         instance_id=instance_id, n=8, model=model,
         elicitation=Elicitation(scaffold="cot", k=1, tools=False),
         price_tier_usd=10.0, compute_core_seconds=1000.0, best_gate_count=gate_count, bound=100,
-        verifier_digest=verifier_digest, date="2026-07-16", solved=True,
+        verifier_digest=verifier_digest, date="2026-07-16", solved=True, genre_id=genre_id,
     )
 
 
@@ -104,7 +107,7 @@ def test_rows_to_grid_uses_bound_for_unsolved():
     unsolved = LadderRow(
         instance_id="i0", n=8, model="m1", elicitation=Elicitation("cot", 1, False),
         price_tier_usd=10.0, compute_core_seconds=1000.0, best_gate_count=None, bound=99,
-        verifier_digest=_V1, date="2026-07-16", solved=False,
+        verifier_digest=_V1, date="2026-07-16", solved=False, genre_id=_GENRE,
     )
     rows = [_row("i0", "m0", 10), unsolved, _row("i1", "m0", 8), _row("i1", "m1", 9)]
     grid, instances, models = rows_to_grid(rows)

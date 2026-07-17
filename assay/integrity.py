@@ -50,7 +50,6 @@ cannot do.
 
 from __future__ import annotations
 
-import hashlib
 import inspect
 import json
 import os
@@ -60,6 +59,8 @@ from typing import Any, Callable, Optional
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
+
+from assay.canon import VerifierMismatch, canonical_json, sha256_hex
 
 __all__ = [
     "IntegrityError",
@@ -85,36 +86,13 @@ class IntegrityError(Exception):
     forged, missing, or unsigned certificate must never fall through as a silent no-op."""
 
 
-class VerifierMismatch(Exception):
-    """Raised when two values were checked against different verifier_digests and therefore
-    cannot be meaningfully compared without silently plotting incomparable measurements on
-    one curve."""
-
-
-def _reject_floats(obj: Any) -> None:
-    if isinstance(obj, float):
-        raise TypeError(
-            f"canonical_json: floats are not canonically serializable (ambiguous repr): {obj!r}"
-        )
-    if isinstance(obj, dict):
-        for k, v in obj.items():
-            if not isinstance(k, str):
-                raise TypeError(f"canonical_json requires string keys, got {k!r}")
-            _reject_floats(v)
-    elif isinstance(obj, (list, tuple)):
-        for v in obj:
-            _reject_floats(v)
-
-
-def canonical_json(obj: Any) -> str:
-    """Deterministic serialization: sorted keys, compact separators, floats rejected outright
-    (their repr is not portably deterministic, so they can't be hashed reproducibly)."""
-    _reject_floats(obj)
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
-
-
-def sha256_hex(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+# VerifierMismatch and canonical_json/sha256_hex live in assay/canon.py now, shared with
+# assay.ledger and assay.analysis.schema (each petal independently built a copy; see
+# canon.py's docstring). Imported and re-exported above so `assay.integrity.VerifierMismatch`
+# and `assay.integrity.canonical_json` keep working unchanged, and so that
+# `assay.integrity.VerifierMismatch is assay.analysis.schema.VerifierMismatch` -- one class,
+# one base (ValueError), `except ValueError` behaves identically no matter which module raised
+# it.
 
 
 def verifier_digest(verify_fn: Callable, params: Optional[dict] = None) -> str:

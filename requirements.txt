@@ -1,1 +1,8 @@
+# Dependency story is now explicit in pyproject.toml -- this file exists for tools that expect
+# a requirements.txt. `pip install -e .[exact,dev]` covers everything (core deps + the optional
+# pysat-dependent `exact` genre + pytest); `pip install -e .` alone covers everything except
+# assay.exact (see tests/test_exact.py's pytest.importorskip for how that's handled cleanly).
+numpy
+cryptography
+pytest
 python-sat==1.9.dev5

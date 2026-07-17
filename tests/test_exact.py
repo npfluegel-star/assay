@@ -1,9 +1,19 @@
-"""Tests for assay.exact -- SAT-based exact circuit synthesis."""
+"""Tests for assay.exact -- SAT-based exact circuit synthesis.
+
+`python-sat` is an optional dependency (see pyproject.toml's `exact` extra) -- it is a real,
+heavier native-extension dependency, and not every worktree/venv that runs the rest of the
+suite installs it. `pytest.importorskip` below makes that an explicit, clean SKIP when it is
+absent, rather than a collection ERROR that fails `pytest tests/` outright (which is what
+happened before: `assay.exact` imports pysat unconditionally at module level, so a bare
+`from assay.exact import ...` with pysat missing raised ModuleNotFoundError during collection).
+"""
 
 import itertools
 import random
 
 import pytest
+
+pytest.importorskip("pysat", reason="python-sat is an optional dependency (extra: exact)")
 
 from assay.exact import exact_synthesize, gate_count, simulate
 
